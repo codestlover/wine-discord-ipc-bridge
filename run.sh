@@ -5,7 +5,7 @@
 
 # Change BRIDGE_PATH to the path of winediscordipcbridge.exe
 # Defaults to looking in the same directory as the script.
-BRIDGE_PATH="$(dirname ${BASH_SOURCE[0]})"
+BRIDGE_PATH="$(dirname "${BASH_SOURCE[0]}")"
 BRIDGE="$BRIDGE_PATH/winediscordipcbridge.exe"
 
 TEMP_PATH="$XDG_RUNTIME_DIR"

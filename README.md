@@ -1,54 +1,111 @@
-Wine Discord IPC Bridge
-=======================
+# wine-discord-ipc-bridge
 
-This program enables other programs which are running under Wine to send Rich
-Presence data to a Linux Discord client.
+> A C++20 rewrite of [`0e4ef622/wine-discord-ipc-bridge`](https://github.com/0e4ef622/wine-discord-ipc-bridge).
 
-This is mainly a proof-of-concept, demonstrating that this is possible, the
-code itself is a mish-mash of copy-paste from Microsoft docs and
-[linux-discord-rpc.dll](https://github.com/goeo-/discord-rpc/blob/linux-under-wine/src/connection_win.cpp).
+![Platform](https://img.shields.io/badge/platform-Linux%20%2B%20Wine%20%2F%20Proton-1793D1)
+![Architecture](https://img.shields.io/badge/arch-i686-555555)
+![License](https://img.shields.io/badge/license-MIT-success)
 
-The way it works is simply by bridging the gap between Windows named pipes
-(`\\.\pipe\discord-ipc-0`) and Unix domain sockets
-(`/run/user/{userid}/discord-ipc-0`).
+This program lets applications running under **Wine** send Discord Rich Presence data to a **Linux** Discord client. It bridges the gap between the Windows named pipe (`\\.\pipe\discord-ipc-0`) that the Wine-side program connects to, and the host's Unix domain socket (`$XDG_RUNTIME_DIR/discord-ipc-0`) that the Linux Discord client listens on.
 
-Compiling
-=========
+## Relationship to the original
 
-    i686-w64-mingw32-gcc -masm=intel main.c -o winediscordipcbridge
+This is a **C++20 rewrite** — and a fork — of Matthew Tran's original C project, [`0e4ef622/wine-discord-ipc-bridge`](https://github.com/0e4ef622/wine-discord-ipc-bridge). The bridging logic, the raw `int 0x80` Linux syscall stubs, the named-pipe ⇄ socket plumbing, and the two-thread design are all carried over from the original.
 
-Usage (Wine)
-============
+**What the rewrite changed:**
 
-Start the bridge first, wait for it to start listening to the pipe, and
-then launch your program/game. The two programs need to be running under the
-same wineprefix.
+- Built as C++20 (`i686-w64-mingw32-g++ -std=c++20`) instead of C.
+- C++ standard headers (`<cstdio>`, `<cstring>`, `<cstdint>`), `constexpr` constants, `nullptr`, C++ casts, and the standard `int main()` entry point.
+- One behavioural fix: the original printed the pipe name with a `%ls` format against a narrow string (a latent type mismatch that printed garbage); it is now `%s`.
 
-Usage (Steam Proton)
-====================
+**What did not change:** behaviour is intentionally identical to the original. The `int 0x80` syscall stubs compile to byte-for-byte the same machine code.
 
-1. Download `winediscordipcbridge-steam.sh` and place it in the same directory as
-`winediscordipcbridge.exe`. Use `chmod +x` to make it executable if necessary.
+## Building
 
-2. In the game's settings on Steam, edit "Launch Options" to
-   `/path/to/winediscordipcbridge-steam.sh %command%`. You will have to do this
-   for every game that supports Rich Presence.
+**Requirements:** Linux, `make`, and a 32-bit MinGW-w64 GCC toolchain that provides `i686-w64-mingw32-g++`. The bridge is a 32-bit binary on purpose — the original's raw `int 0x80` syscall ABI is i386-specific.
 
-This currently starts the bridge in the background to act as a 'debugger' before
-the game starts and opens up the folder the Linux Discord socket lives in to be
-read/write. This worked for Deep Rock Galactic, hopefully the timing of the
-bridge works correctly for other games.
+Install the toolchain for your distribution:
 
-The bridge should automatically stop once the connecting program terminates, although
-it'll keep running if nothing ever connects.
+**Debian / Ubuntu / Linux Mint / Pop!_OS**
 
-I've personally tested this with osu! on both 32-bit and 64-bit wineprefixes,
-and Muse Dash using the script to launch from Steam with Proton Experimental.
+```sh
+sudo apt install make mingw-w64
+```
 
-https://github.com/truckersmp-cli/truckersmp-cli also [reported success](https://github.com/0e4ef622/wine-discord-ipc-bridge/issues/6#issuecomment-712266806).
+**Fedora**
 
-Related Projects
-================
-* https://github.com/Techno-coder/macOS-wine-bridge (fork)
-* https://github.com/EnderIce2/rpc-bridge (alternative implementation)
-* https://github.com/openglfreak/winestreamproxy (alternative implementation)
+```sh
+sudo dnf install make mingw32-gcc-c++
+```
+
+**RHEL / CentOS / Rocky / AlmaLinux** — the MinGW packages come from EPEL:
+
+```sh
+sudo dnf install epel-release
+sudo dnf install make mingw32-gcc-c++
+```
+
+**Arch / Manjaro / EndeavourOS**
+
+```sh
+sudo pacman -S make mingw-w64-gcc
+```
+
+**Alpine** — the `community` repository must be enabled:
+
+```sh
+sudo apk add make i686-mingw-w64-gcc
+```
+
+> [!NOTE]
+> On any other distribution, install `make` and your distribution's 32-bit MinGW-w64 GCC package — whichever one provides `i686-w64-mingw32-g++`.
+
+Then build:
+
+```sh
+make
+```
+
+This produces `winediscordipcbridge.exe`.
+
+## Usage (Wine)
+
+Start the bridge first, wait for it to print that it is listening on the pipe, then launch your program or game. Both must run under the **same Wine prefix**.
+
+## Usage (Steam Proton)
+
+`run.sh` is a Steam Play launch wrapper (this fork's equivalent of upstream's `winediscordipcbridge-steam.sh`). Set the game's **Launch Options** to:
+
+```
+/path/to/run.sh %command%
+```
+
+`run.sh` starts the bridge alongside the game (via `PROTON_REMOTE_DEBUG_CMD`) and makes the Discord IPC socket reachable inside the Proton pressure-vessel container. It looks for `winediscordipcbridge.exe` next to itself.
+
+> [!IMPORTANT]
+> Keep `run.sh` and `winediscordipcbridge.exe` at a plain-ASCII, space-free path. The path passes through several layers (Steam → the script → Proton's `PROTON_REMOTE_DEBUG_CMD`), and a space or non-ASCII character gets word-split somewhere in that chain — the bridge then fails to launch. If your real path has a space, point the launch option at a space-free symlink.
+
+## What's in this repository
+
+```text
+wine-discord-ipc-bridge/
+├── main.cpp     — the bridge (C++20 rewrite)
+├── Makefile     — build with `make`
+├── run.sh       — Steam Proton launch wrapper
+├── LICENSE      — MIT (original + rewrite copyright)
+└── README.md    — this file
+```
+
+## Related projects
+
+- [`0e4ef622/wine-discord-ipc-bridge`](https://github.com/0e4ef622/wine-discord-ipc-bridge) — the original this is a rewrite of.
+- [`EnderIce2/rpc-bridge`](https://github.com/EnderIce2/rpc-bridge) — alternative implementation.
+- [`openglfreak/winestreamproxy`](https://github.com/openglfreak/winestreamproxy) — alternative implementation.
+
+## License
+
+MIT — see [`LICENSE`](LICENSE).
+
+This is a derivative work. The original copyright (© 2020 Matthew Tran) is retained as required by the MIT License; the C++20 rewrite adds its own copyright line.
+
+Not affiliated with Discord Inc. or Valve.
